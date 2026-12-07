@@ -29,6 +29,7 @@ import Retrie.GHC
 import Retrie.PatternMap.Bag
 import Retrie.PatternMap.Class
 import Retrie.Quantifiers
+import Retrie.RenameInfo
 import Retrie.Substitution
 import Retrie.Util
 
@@ -91,8 +92,15 @@ instance PatternMap BoxityMap where
 
 ------------------------------------------------------------------------
 
-data VMap a = VM { bvmap :: IntMap a, fvmap :: FSEnv a }
-            | VMEmpty
+-- | Variables bound in the pattern are keyed by de Bruijn index, those the
+-- renamer resolved (see 'resolveNames') by 'Name', and the rest by spelling.
+data VMap a
+  = VM
+    { bvmap :: IntMap a
+    , fvmap :: FSEnv a
+    , nvmap :: Retrie.PatternMap.Bag.UniqFM a
+    }
+  | VMEmpty
   deriving (Functor)
 
 instance PatternMap VMap where
@@ -107,19 +115,34 @@ instance PatternMap VMap where
   mUnion m1 m2 = VM
     { bvmap = unionOn bvmap m1 m2
     , fvmap = unionOn fvmap m1 m2
+    , nvmap = unionOn nvmap m1 m2
     }
 
   mAlter :: AlphaEnv -> Quantifiers -> Key VMap -> A a -> VMap a -> VMap a
-  mAlter env vs v f VMEmpty = mAlter env vs v f (VM mEmpty mEmpty)
+  mAlter env vs v f VMEmpty = mAlter env vs v f (VM mEmpty mEmpty mEmpty)
   mAlter env vs v f m@VM{}
     | Just bv <- lookupAlphaEnv v env = m { bvmap = mAlter env vs bv f (bvmap m) }
+    | Exact n <- v                    = m { nvmap = mAlter env vs (getUnique n) f (nvmap m) }
     | otherwise                       = m { fvmap = mAlter env vs (rdrFS v) f (fvmap m) }
 
   mMatch :: MatchEnv -> Key VMap -> (Substitution, VMap a) -> [(Substitution, a)]
   mMatch _   _ (_,VMEmpty) = []
   mMatch env v (hs,m@VM{})
+    -- A Name is the binding itself, so no local binder can shadow it.
+    | Exact n <- v = mMatch env (getUnique n) (hs, nvmap m)
     | Just bv <- lookupAlphaEnv v (meAlphaEnv env) = mMatch env bv (hs, bvmap m)
     | otherwise = mMatch env (rdrFS v) (hs, fvmap m)
+
+-- | Match an occurrence by 'Name', where the renamer resolved it, and by
+-- spelling.
+matchOcc :: MatchEnv -> LocatedN RdrName -> (Substitution, VMap a) -> [(Substitution, a)]
+matchOcc env v m = concatMap (\k -> mMatch env k m) (resolved ++ [unLoc v])
+  where
+    resolved =
+      [ Exact n
+      | not (isExact (unLoc v))
+      , Just n <- [lookupName (meRenameInfo env) (getLocA v)]
+      ]
 
 ------------------------------------------------------------------------
 
@@ -458,12 +481,12 @@ instance PatternMap EMap where
 #else
       go (HsPar _ e') = mapFor emPar >=> mMatch env e'
 #endif
-      go (HsVar _ v) = mapFor emVar >=> mMatch env (unLoc v)
+      go (HsVar _ v) = mapFor emVar >=> matchOcc env v
       go (OpApp _ l o r) =
         mapFor emOpApp >=> mMatch env o >=> mMatch env l >=> mMatch env r
       go (NegApp _ e' _) = mapFor emNegApp >=> mMatch env e'
       go (RecordCon _ v fs) =
-        mapFor emRecordCon >=> mMatch env (unLoc v) >=> mMatch env (rec_flds fs)
+        mapFor emRecordCon >=> matchOcc env v >=> mMatch env (rec_flds fs)
       go (RecordUpd _ e' fs) =
         mapFor emRecordUpd >=> mMatch env e' >=> mMatch env (fieldsToRdrNamesUpd fs)
       go (SectionL _ lhs o) = mapFor emSecL >=> mMatch env o >=> mMatch env lhs
@@ -508,7 +531,7 @@ alphaEquivalent :: PatternMap m => Key m -> Key m -> m () -> Maybe ()
 alphaEquivalent v1 v2 e = snd <$> singleton (findMatch env v2 m)
   where
     m = insertMatch emptyAlphaEnv emptyQs v1 () e
-    env = ME emptyAlphaEnv err
+    env = ME emptyAlphaEnv err mempty
     err _ = error "hole prune during alpha-equivalence check is impossible!"
 
 ------------------------------------------------------------------------
@@ -1204,7 +1227,7 @@ instance PatternMap TyMap where
       go (HsQualTy _ cons ty') = mapFor tyHsQualTy >=> mMatch env ty' >=> mMatch env (fromMaybeContext (Just cons))
       go (HsSumTy _ tys) = mapFor tyHsSumTy >=> mMatch env tys
       go (HsTupleTy _ ts tys) = mapFor tyHsTupleTy >=> mMatch env ts >=> mMatch env tys
-      go (HsTyVar _ _ v) = mapFor tyHsTyVar >=> mMatch env (unLoc v)
+      go (HsTyVar _ _ v) = mapFor tyHsTyVar >=> matchOcc env v
       go _                  = const [] -- TODO
 
 splitVisBinders :: HsForAllTelescope GhcPs -> (Bool, [(RdrName, Maybe (LHsKind GhcPs))])

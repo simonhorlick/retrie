@@ -62,6 +62,7 @@ library
     Retrie.Pretty,
     Retrie.Quantifiers,
     Retrie.Query,
+    Retrie.RenameInfo,
     Retrie.Replace,
     Retrie.Rewrites,
     Retrie.Rewrites.Function,
@@ -172,6 +173,7 @@ test-suite test
     GroundTerms,
     Ignore,
     ParseQualified,
+    RenameInfoTests,
     Targets,
     Util
   hs-source-dirs: tests hse

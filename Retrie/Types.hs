@@ -62,6 +62,7 @@ import Retrie.Fixity
 import Retrie.GHC
 import Retrie.PatternMap.Class
 import Retrie.Quantifiers
+import Retrie.RenameInfo
 import Retrie.Substitution
 import Retrie.Universe
 
@@ -81,6 +82,8 @@ data Context = Context
   , ctxtParentPrec :: ParentPrec
     -- ^ Precedence of parent
     -- (app = HasPrec 10, infix op = HasPrec $ op precedence)
+  , ctxtRenameInfo :: RenameInfo
+    -- ^ What the renamer knows of the code, if supplied.
   , ctxtRewriter :: Rewriter
     -- ^ The rewriter we should use to mutate the code.
   , ctxtSubst :: Maybe Substitution
@@ -166,7 +169,7 @@ runMatcher
 runMatcher Context{..} (Matcher m) ast = do
   seed <- get
   let
-    matchEnv = ME ctxtInScope (\x -> unsafeMkA x seed)
+    matchEnv = ME ctxtInScope (\x -> unsafeMkA x seed) ctxtRenameInfo
     uast = inject ast
 
   return

@@ -14,6 +14,7 @@ module Retrie.Monad
     Retrie
   , addImports
   , apply
+  , applyWithRenameInfo
   , applyWithStrategy
   , applyWithUpdate
   , applyWithUpdateAndStrategy
@@ -34,6 +35,7 @@ import Control.Monad.IO.Class
 import Control.Monad.State.Strict
 import Control.Monad.RWS
 import Control.Monad.Writer.Strict
+import Data.Bifunctor (first)
 import Data.Foldable
 
 import Retrie.Context
@@ -42,6 +44,7 @@ import Retrie.ExactPrint
 import Retrie.Fixity
 import Retrie.GroundTerms
 import Retrie.Query
+import Retrie.RenameInfo
 import Retrie.Replace
 import Retrie.Substitution
 import Retrie.SYB
@@ -206,16 +209,35 @@ applyWithUpdateAndStrategy
   -> Strategy (TransformT (WriterT Change IO))
   -> [Rewrite Universe]
   -> Retrie ()
-applyWithUpdateAndStrategy _       _        []  = return ()
-applyWithUpdateAndStrategy updCtxt strategy rrs = do
+applyWithUpdateAndStrategy = applyWith mempty
+
+-- | Apply a set of rewrites with the help of the renamer. The 'RenameInfo'
+-- should cover the modules being rewritten and those the rewrites come from.
+--
+-- A variable or constructor of a rewrite's left-hand side that the renamer
+-- resolved matches the occurrences of that same 'Name', however they are
+-- qualified, and no others.
+applyWithRenameInfo :: RenameInfo -> [Rewrite Universe] -> Retrie ()
+applyWithRenameInfo ri = applyWith ri updateContext topDownPrune
+
+applyWith
+  :: RenameInfo
+  -> ContextUpdater
+  -> Strategy (TransformT (WriterT Change IO))
+  -> [Rewrite Universe]
+  -> Retrie ()
+applyWith _  _       _        []  = return ()
+applyWith ri updCtxt strategy rrs = do
   focus rrs
   singleton $ Compute $ rs $ \ fixityEnv ->
     traverse $ flip transformA $
       everywhereMWithContextBut strategy
-        (const False) updCtxt replace (emptyContext fixityEnv m d)
+        (const False) updCtxt replace
+        (emptyContext fixityEnv m d) { ctxtRenameInfo = ri }
   where
-    m = foldMap mkRewriter rrs
-    d = foldMap mkRewriter $ rewritesWithDependents rrs
+    compile = mkRewriter . first (resolveNames ri)
+    m = foldMap compile rrs
+    d = foldMap compile $ rewritesWithDependents rrs
 
 -- | Query the AST. Each match returns the context of the match, a substitution
 -- mapping quantifiers to matched subtrees, and the query's value.

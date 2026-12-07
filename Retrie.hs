@@ -28,10 +28,14 @@ module Retrie
 
     -- *** Applying Rewrites
   , apply
+  , applyWithRenameInfo
   , applyWithStrategy
   , applyWithUpdate
   , applyWithUpdateAndStrategy
   , addImports
+    -- *** Renamer
+  , RenameInfo
+  , mkRenameInfo
     -- *** Control Flow
   , ifChanged
   , iterateR
@@ -132,6 +136,7 @@ import Retrie.Query
   ( QuerySpec(..)
   , parseQuerySpecs
   )
+import Retrie.RenameInfo
 import Retrie.Rewrites
 import Retrie.Run
 import Retrie.Subst

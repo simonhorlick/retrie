@@ -19,6 +19,7 @@ import Retrie.AlphaEnv
 import Retrie.ExactPrint
 import Retrie.GHC
 import Retrie.Quantifiers
+import Retrie.RenameInfo
 import Retrie.Substitution
 
 ------------------------------------------------------------------------
@@ -26,6 +27,7 @@ import Retrie.Substitution
 data MatchEnv = ME
   { meAlphaEnv :: AlphaEnv
   , mePruneA :: forall a. a -> Annotated a
+  , meRenameInfo :: RenameInfo
   }
 
 extendMatchEnv :: MatchEnv -> [RdrName] -> MatchEnv

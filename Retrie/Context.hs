@@ -16,6 +16,7 @@ module Retrie.Context
   ) where
 
 import Control.Monad.IO.Class
+import Data.Bifunctor (first)
 import Data.Char (isDigit)
 import Data.Either (partitionEithers)
 import Data.Generics hiding (Fixity)
@@ -29,6 +30,7 @@ import Retrie.ExactPrint
 import Retrie.Fixity
 import Retrie.FreeVars
 import Retrie.GHC
+import Retrie.RenameInfo
 import Retrie.Substitution
 import Retrie.SYB
 import Retrie.Types
@@ -188,6 +190,7 @@ emptyContext ctxtFixityEnv ctxtRewriter ctxtDependents = Context{..}
     ctxtBinders = []
     ctxtInScope = emptyAlphaEnv
     ctxtParentPrec = NeverParen
+    ctxtRenameInfo = mempty
     ctxtSubst = Nothing
 
 -- Deal with Trees-That-Grow adding extension points
@@ -208,7 +211,8 @@ insertDependentRewrites c bs x = do
       let
         rrs = fromMaybe [] tDependents
         ds = rewritesWithDependents rrs
-        f = foldMap (mkLocalRewriter $ ctxtInScope c')
+        f = foldMap $
+          mkLocalRewriter (ctxtInScope c') . first (resolveNames (ctxtRenameInfo c'))
       return c'
         { ctxtRewriter = f rrs <> ctxtRewriter c'
         , ctxtDependents = f ds <> ctxtDependents c'
