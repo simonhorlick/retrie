@@ -17,6 +17,7 @@ module Retrie.Expr
   , mkApps
   , mkConPatIn
   , mkEpAnn
+  , mkFieldPat
   , mkHsAppsTy
   , mkLams
   , mkLet
@@ -256,6 +257,24 @@ mkTyVar nm = do
 
 mkVarPat :: Monad m => LocatedN RdrName -> TransformT m (LPat GhcPs)
 mkVarPat nm = cLPat <$> mkLocA (SameLine 1) (VarPat noExtField nm)
+
+-- | The record pattern field @label = var@.
+mkFieldPat
+  :: Monad m
+  => DeltaPos -> RdrName -> RdrName -> TransformT m (LHsRecField GhcPs (LPat GhcPs))
+mkFieldPat dp label var = do
+  lbl <- mkLocA (SameLine 0) label
+  pat <- mkVarPat =<< mkLocA (SameLine 0) var
+#if __GLASGOW_HASKELL__ < 912
+  occ <- L <$> (SrcSpanAnn <$> mkEpAnn (SameLine 0) NoEpAnns <*> uniqueSrcSpanT)
+           <*> pure (FieldOcc noExtField lbl)
+  eq <- mkEpAnn (SameLine 0) [AddEpAnn AnnEqual (EpaDelta (SameLine 1) [])]
+  mkLocA dp (HsFieldBind eq occ pat False)
+#else
+  occ <- mkLocA (SameLine 0) (FieldOcc noExtField lbl)
+  eq <- mkAnchor (SameLine 1)
+  mkLocA dp (HsFieldBind (Just (EpTok eq)) occ pat False)
+#endif
 
 -- type HsConPatDetails p = HsConDetails (HsPatSigType (NoGhcTc p)) (LPat p) (HsRecFields p (LPat p))
 

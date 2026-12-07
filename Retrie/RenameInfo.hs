@@ -13,6 +13,8 @@ module Retrie.RenameInfo
   , riNameMap
   , lookupName
   , resolveNames
+  , implicitBinders
+  , recordBinders
   ) where
 
 import Data.Generics
@@ -25,16 +27,18 @@ import Retrie.GHC
 -- | Renamer output for any number of modules, combined with '<>'. Every
 -- module must come from the same GHC session as the others, and from the
 -- same source text as retrie parses.
-newtype RenameInfo = RenameInfo
+data RenameInfo = RenameInfo
   { riNameMap :: Map RealSrcSpan Name
     -- ^ The 'Name' of each located name.
+  , riImplicit :: Map RealSrcSpan [Name]
+    -- ^ The binders each record pattern takes from puns and wildcards.
   }
 
 instance Semigroup RenameInfo where
-  RenameInfo n1 <> RenameInfo n2 = RenameInfo (n1 <> n2)
+  RenameInfo n1 i1 <> RenameInfo n2 i2 = RenameInfo (n1 <> n2) (i1 <> i2)
 
 instance Monoid RenameInfo where
-  mempty = RenameInfo mempty
+  mempty = RenameInfo mempty mempty
 
 mkRenameInfo :: RenamedSource -> RenameInfo
 #if __GLASGOW_HASKELL__ < 912
@@ -46,6 +50,7 @@ mkRenameInfo (grp, _, _, _, _) =
     { -- Later entries win. A pun's binder shares its label's span and comes
       -- after it, so that span resolves to the binder.
       riNameMap = Map.fromList $ everything (++) names grp
+    , riImplicit = Map.fromList $ everything (++) (mkQ [] implicit) grp
     }
   where
     names :: GenericQ [(RealSrcSpan, Name)]
@@ -71,6 +76,15 @@ mkRenameInfo (grp, _, _, _, _) =
     located :: LocatedN Name -> [(RealSrcSpan, Name)]
     located n = at (getLocA n) (unLoc n)
 
+    -- The renamer gives the variable of a pun or wildcard its label's span.
+    implicit :: LPat GhcRn -> [(RealSrcSpan, [Name])]
+    implicit p@(L _ (ConPat _ _ (RecCon flds))) = at (getLocA p)
+      [ n
+      | L _ (HsFieldBind _ lbl v@(L _ (VarPat _ (L _ n))) _) <- rec_flds flds
+      , getLocA v == getLocA lbl
+      ]
+    implicit _ = []
+
     at :: SrcSpan -> a -> [(RealSrcSpan, a)]
     at l x = [ (sp, x) | Just sp <- [getRealSpan l] ]
 
@@ -93,3 +107,19 @@ resolveNames ri = everywhere (mkT expr `extT` ty)
 
     exact :: LocatedN RdrName -> LocatedN RdrName
     exact v = maybe v (\n -> Exact n <$ v) (lookupName ri (getLocA v))
+
+-- | The binders a record pattern takes from puns and wildcards.
+recordBinders :: RenameInfo -> LPat GhcPs -> [RdrName]
+recordBinders ri p =
+  [ mkRdrUnqual (nameOccName n)
+  | Just sp <- [getRealSpan (getLocA p)]
+  , n <- Map.findWithDefault [] sp (riImplicit ri)
+  ]
+
+-- | The binders of every record pun and wildcard within. The parser cannot
+-- see these.
+implicitBinders :: Data a => RenameInfo -> a -> [RdrName]
+implicitBinders ri = concatMap (recordBinders ri) . listify isPat
+  where
+    isPat :: LPat GhcPs -> Bool
+    isPat _ = True

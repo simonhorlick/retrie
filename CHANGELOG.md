@@ -1,3 +1,9 @@
+Unreleased
+
+* Added `applyWithRenameInfo`, which takes the renamed source of the modules
+  involved. Rewrites then match by `Name` instead of by spelling, and avoid
+  capture by the binders of record puns and wildcards.
+
 2.0.0 (October 4, 2026)
 
 * Project home moved from facebookincubator/retrie to xich/retrie. Report

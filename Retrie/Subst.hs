@@ -15,6 +15,7 @@ import Retrie.Context
 import Retrie.ExactPrint
 import Retrie.Expr
 import Retrie.GHC
+import Retrie.RenameInfo
 import Retrie.Substitution
 import Retrie.SYB
 import Retrie.Types
@@ -88,6 +89,43 @@ substPat ctxt (dLPat -> Just p@(L l1 (VarPat x _vl@(L l2 v)))) = fmap cLPat $
     Just (HoleRdr rdr) ->
       return $ L l1 $ VarPat x $ L l2 rdr
     _ -> return p
+-- The binder of a record pun or wildcard has no node of its own to rename,
+-- so write the field out: @C{x, ..}@ becomes @C{x = x1, y = y1, ..}@.
+substPat ctxt p@(L l (ConPat x con (RecCon flds))) = do
+  explicit <- mapM unpun (rec_flds flds)
+  wild <- sequence
+    [ commaAfter <$> mkFieldPat dp b b'
+    | (dp, (b, b')) <- zip dps [ (b, b') | b <- wildcards, Just b' <- [renamed b] ]
+    ]
+  return $ L l $ ConPat x con $ RecCon flds
+    { rec_flds = explicit ++ wild
+    , rec_dotdot = (if null wild then id else spaceDotDot) <$> rec_dotdot flds
+    }
+  where
+    renamed b = do
+      HoleRdr b' <- lookupHoleVar b ctxt
+      return b'
+
+    unpun f@(L _ (HsFieldBind _ lbl _ True))
+      | Just b' <- renamed (punBinder lbl) =
+          transferEntryAnnsT f =<< mkFieldPat (SameLine 0) (label lbl) b'
+    unpun f = return f
+
+    label = unLoc . foLabel . unLoc
+    punBinder = mkRdrUnqual . rdrNameOcc . label
+    puns = [ rdrFS (punBinder lbl) | L _ (HsFieldBind _ lbl _ True) <- rec_flds flds ]
+    wildcards =
+      [ b | b <- recordBinders (ctxtRenameInfo ctxt) p, rdrFS b `notElem` puns ]
+
+    -- the first field sits against the brace
+    dps = [ SameLine 0 | null (rec_flds flds) ] ++ repeat (SameLine 1)
+    commaAfter (L a f) = L (addComma a) f
+#if __GLASGOW_HASKELL__ < 912
+    -- no telling exactprint where to put the dots
+    spaceDotDot = id
+#else
+    spaceDotDot (L _ dd) = L (EpaDelta noSrcSpan (SameLine 1) []) dd
+#endif
 substPat _ p = return p
 
 substType

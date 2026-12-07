@@ -216,7 +216,8 @@ applyWithUpdateAndStrategy = applyWith mempty
 --
 -- A variable or constructor of a rewrite's left-hand side that the renamer
 -- resolved matches the occurrences of that same 'Name', however they are
--- qualified, and no others.
+-- qualified, and no others. The binders of record puns and wildcards are
+-- renamed like any other when they would capture.
 applyWithRenameInfo :: RenameInfo -> [Rewrite Universe] -> Retrie ()
 applyWithRenameInfo ri = applyWith ri updateContext topDownPrune
 

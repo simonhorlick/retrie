@@ -3,6 +3,7 @@
 -- This source code is licensed under the MIT license found in the
 -- LICENSE file in the root directory of this source tree.
 --
+{-# LANGUAGE CPP #-}
 module RenameInfoTests (renameInfoTests) where
 
 import Control.Monad
@@ -85,9 +86,75 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       , "a :: Int"
       , "a = total [1] + total [2]"
       ]
+  , check "record wildcard binders are renamed to avoid capture"
+      [Unfold "Wild.viaLet", Unfold "Wild.viaCase", Unfold "Wild.viaDo"]
+      [ ( "Wild"
+        , wild ++
+          [ "f :: Int -> [Maybe Int]"
+          , "f x ="
+          , "  [ viaLet (Config 1 2) x"
+          , "  , viaCase (Config 1 2) x"
+          , "  , viaDo (Config 1 2) x"
+          , "  ]"
+          ]
+        )
+      ]
+      ( wild ++
+        [ "f :: Int -> [Maybe Int]"
+        , "f x ="
+#if __GLASGOW_HASKELL__ < 912
+        -- exactprint misplaces the dots
+        , "  [ let Config{x = x1,    ..} = Config 1 2 in Just (x1 + x + z)"
+        , "  , case Config 1 2 of Config{z = 0, x = x1,..} -> Just (x1 + x)"
+        , "  , do { Config{x = x1,    ..} <- Just (Config 1 2); Just (x1 + x + z) }"
+#else
+        , "  [ let Config{x = x1, ..} = Config 1 2 in Just (x1 + x + z)"
+        , "  , case Config 1 2 of Config{z = 0, x = x1, ..} -> Just (x1 + x)"
+        , "  , do { Config{x = x1, ..} <- Just (Config 1 2); Just (x1 + x + z) }"
+#endif
+        , "  ]"
+        ]
+      )
+  , check "record pun binders are renamed to avoid capture" [Unfold "Pun.sumWith"]
+      [ ( "Pun"
+        , pun ++
+          [ "f :: Int -> Int"
+          , "f x = sumWith (Config 1 2) x"
+          ]
+        )
+      ]
+      ( pun ++
+        [ "f :: Int -> Int"
+        , "f x = let Config{x = x1, z} = Config 1 2 in x1 + x + z"
+        ]
+      )
   ]
   where
     check = renameInfoTest libdir
+
+    wild =
+      [ "{-# LANGUAGE RecordWildCards #-}"
+      , "module Wild where"
+      , ""
+      , "data Config = Config { x :: Int, z :: Int }"
+      , ""
+      , "viaLet, viaCase, viaDo :: Config -> Int -> Maybe Int"
+      , "viaLet c y = let Config{..} = c in Just (x + y + z)"
+      , "viaCase c y = case c of Config{z = 0, ..} -> Just (x + y)"
+      , "viaDo c y = do { Config{..} <- Just c; Just (x + y + z) }"
+      , ""
+      ]
+
+    pun =
+      [ "{-# LANGUAGE NamedFieldPuns #-}"
+      , "module Pun where"
+      , ""
+      , "data Config = Config { x :: Int, z :: Int }"
+      , ""
+      , "sumWith :: Config -> Int -> Int"
+      , "sumWith c y = let Config{x, z} = c in x + y + z"
+      , ""
+      ]
 
 -- | Typecheck the modules, rewrite the last of them with the renamer's
 -- help, and compare what is printed.

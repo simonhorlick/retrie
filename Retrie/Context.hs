@@ -19,6 +19,7 @@ import Control.Monad.IO.Class
 import Data.Bifunctor (first)
 import Data.Char (isDigit)
 import Data.Either (partitionEithers)
+import Data.Foldable (toList)
 import Data.Generics hiding (Fixity)
 #if __GLASGOW_HASKELL__ < 912
 import Data.List
@@ -82,7 +83,7 @@ updateContext c i =
     updExp HsGetField{}
       | i == firstChild = withPrec c (SourceText "HsGetField") 11 InfixN i
     updExp NegApp{} = withPrec c (SourceText "NegApp") 6 InfixN i
-    updExp (HsLet _ _ lbs _ _) = addInScope neverParen $ collectLocalBinders CollNoDictBinders lbs
+    updExp (HsLet _ _ lbs _ _) = addInScope neverParen $ localBinders c lbs
 #else
     updType HsAppTy{} = withPrec c (getPrec appPrec) InfixL i
     updType HsFunTy{} = withPrec c (getPrec funPrec) InfixR (i - 1)
@@ -98,7 +99,7 @@ updateContext c i =
     updExp HsGetField{}
       | i == firstChild = withPrec c 11 InfixN i
     updExp NegApp{} = withPrec c 6 InfixN i
-    updExp (HsLet _ lbs _) = addInScope neverParen $ collectLocalBinders CollNoDictBinders lbs
+    updExp (HsLet _ lbs _) = addInScope neverParen $ localBinders c lbs
 #endif
     updExp (OpApp _ _ op _) = withOpPrec op
     updExp (SectionL _ _ op) = withOpPrec op
@@ -106,20 +107,14 @@ updateContext c i =
     updExp _ = neverParen
 
     updMatch :: Match GhcPs (LHsExpr GhcPs) -> Context
-    updMatch
-      | i == 2  -- m_pats field
-#if __GLASGOW_HASKELL__ < 912
-      = addInScope c{ctxtParentPrec = IsLhs} . collectPatsBinders CollNoDictBinders . m_pats
-      | otherwise = addInScope neverParen . collectPatsBinders CollNoDictBinders . m_pats
-#else
-      = addInScope c{ctxtParentPrec = IsLhs} . collectPatsBinders CollNoDictBinders . unLoc . m_pats
-      | otherwise
-      = addInScope neverParen . collectPatsBinders CollNoDictBinders . unLoc . m_pats
-#endif
+    updMatch m
+      | i == 2 = addInScope c{ctxtParentPrec = IsLhs} bs -- m_pats field
+      | otherwise = addInScope neverParen bs
       where
+        bs = patBinders c (getMatchPats m)
 
     updGRHSs :: GRHSs GhcPs (LHsExpr GhcPs) -> Context
-    updGRHSs = addInScope neverParen . collectLocalBinders CollNoDictBinders . grhssLocalBinds
+    updGRHSs = addInScope neverParen . localBinders c . grhssLocalBinds
 
     updGRHS :: GRHS GhcPs (LHsExpr GhcPs) -> Context
     updGRHS (GRHS _ gs _)
@@ -127,7 +122,7 @@ updateContext c i =
       | i > firstChild = addInScope neverParen bs
       | otherwise = fst $ updateSubstitution neverParen bs
       where
-        bs = collectLStmtsBinders CollNoDictBinders gs
+        bs = concatMap (stmtBinders c) gs
 
     updStmt :: Stmt GhcPs (LHsExpr GhcPs) -> Context
     updStmt _ = neverParen
@@ -139,10 +134,10 @@ updateContext c i =
       | i > 0 = insertDependentRewrites neverParen bs ls
         -- lets are recursive in do-blocks
       | L _ (LetStmt _ bnds) <- ls =
-          return $ addInScope neverParen $ collectLocalBinders CollNoDictBinders bnds
+          return $ addInScope neverParen $ localBinders c bnds
       | otherwise = return $ fst $ updateSubstitution neverParen bs
       where
-        bs = collectLStmtBinders CollNoDictBinders ls
+        bs = stmtBinders c ls
 
     updHsBind :: HsBind GhcPs -> Context
     updHsBind FunBind{..} =
@@ -224,6 +219,25 @@ addInScope c bs =
   c' { ctxtInScope = foldr extendAlphaEnv (ctxtInScope c') bs' }
   where
     (c', bs') = updateSubstitution c bs
+
+-- | Binders of patterns, with those of record puns and wildcards, which
+-- only the renamer sees.
+patBinders :: Context -> [LPat GhcPs] -> [RdrName]
+patBinders c ps =
+  collectPatsBinders CollNoDictBinders ps ++ implicitBinders (ctxtRenameInfo c) ps
+
+localBinders :: Context -> HsLocalBinds GhcPs -> [RdrName]
+localBinders c lbs =
+  collectLocalBinders CollNoDictBinders lbs ++ implicitBinders (ctxtRenameInfo c) lhss
+  where
+    lhss = case lbs of
+      HsValBinds _ (ValBinds _ bs _) -> [ p | L _ PatBind{pat_lhs = p} <- toList bs ]
+      _ -> []
+
+stmtBinders :: Context -> LStmt GhcPs (LHsExpr GhcPs) -> [RdrName]
+stmtBinders c (L _ (BindStmt _ p _)) = patBinders c [p]
+stmtBinders c (L _ (LetStmt _ lbs)) = localBinders c lbs
+stmtBinders _ s = collectLStmtBinders CollNoDictBinders s
 
 -- | Add set of binders to 'ctxtBinders'.
 addBinders :: Context -> [RdrName] -> Context
