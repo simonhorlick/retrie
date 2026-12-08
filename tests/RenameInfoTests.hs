@@ -8,8 +8,7 @@ module RenameInfoTests (renameInfoTests) where
 
 import Control.Monad
 import Control.Monad.IO.Class (liftIO)
-import qualified GHC
-import GHC.Driver.Backend (noBackend)
+import GHC
 import System.Directory (canonicalizePath)
 import System.FilePath
 import System.IO.Temp (withSystemTempDirectory)
@@ -18,7 +17,7 @@ import Test.HUnit
 import Fixity
 import Retrie
 import Retrie.CPP
-import Retrie.ExactPrint
+import Retrie.ExactPrint (parseContent)
 import Retrie.Monad
 import Retrie.Rewrites
 
@@ -115,7 +114,8 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
         , "  ]"
         ]
       )
-  , check "record pun binders are renamed to avoid capture" [Unfold "Pun.sumWith"]
+  , check "record pun binders are renamed to avoid capture"
+      [Unfold "Pun.sumWith"]
       [ ( "Pun"
         , pun ++
           [ "f :: Int -> Int"
@@ -159,7 +159,12 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
 -- | Typecheck the modules, rewrite the last of them with the renamer's
 -- help, and compare what is printed.
 renameInfoTest
-  :: LibDir -> String -> [RewriteSpec] -> [(String, [String])] -> [String] -> Test
+  :: LibDir
+  -> String
+  -> [RewriteSpec]
+  -> [(String, [String])]
+  -> [String]
+  -> Test
 renameInfoTest libdir label specs modules expected =
   TestLabel label $ TestCase $
     withSystemTempDirectory "retrie" $ \tmp -> do
@@ -176,18 +181,18 @@ renameInfoTest libdir label specs modules expected =
   where
     fixities = defaultFixityEnv
 
-rename :: LibDir -> [FilePath] -> IO [GHC.RenamedSource]
-rename libdir paths = GHC.runGhc (Just libdir) $ do
-  dflags <- GHC.getSessionDynFlags
-  _ <- GHC.setSessionDynFlags dflags
-    { GHC.backend = noBackend
-    , GHC.ghcLink = GHC.NoLink
+rename :: LibDir -> [FilePath] -> IO [RenamedSource]
+rename libdir paths = runGhc (Just libdir) $ do
+  dflags <- getSessionDynFlags
+  setSessionDynFlags dflags
+    { backend = noBackend
+    , ghcLink = NoLink
     }
-  GHC.setTargets =<< mapM (\p -> GHC.guessTarget p Nothing Nothing) paths
-  ok <- GHC.load GHC.LoadAllTargets
-  when (GHC.failed ok) $ liftIO $ assertFailure "the modules do not compile"
-  graph <- GHC.getModuleGraph
-  forM (GHC.mgModSummaries graph) $ \ms -> do
-    tm <- GHC.typecheckModule =<< GHC.parseModule ms
+  setTargets =<< mapM (\p -> guessTarget p Nothing Nothing) paths
+  ok <- load LoadAllTargets
+  when (failed ok) $ liftIO $ assertFailure "the modules do not compile"
+  graph <- getModuleGraph
+  forM (mgModSummaries graph) $ \ms -> do
+    tm <- typecheckModule =<< parseModule ms
     maybe (liftIO $ assertFailure "no renamed source") return $
-      GHC.tm_renamed_source tm
+      tm_renamed_source tm
