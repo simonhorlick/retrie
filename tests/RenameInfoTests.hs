@@ -7,6 +7,7 @@ module RenameInfoTests (renameInfoTests) where
 
 import Control.Monad
 import Control.Monad.IO.Class (liftIO)
+import Data.List (sort)
 import GHC
 import System.Directory (canonicalizePath)
 import System.FilePath
@@ -18,6 +19,7 @@ import Retrie
 import Retrie.CPP
 import Retrie.ExactPrint (parseContent)
 import Retrie.Monad
+import Retrie.Options (defaultOptions, getTargetFiles)
 import Retrie.Replace (Change(..))
 import Retrie.Rewrites
 
@@ -286,6 +288,46 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       , ("Use", splice "negate 2")
       ]
       (splice "myneg 2")
+  , selectionTest libdir "a file is found however it qualifies a name"
+      [RuleForward "Defs.sorted"]
+      [ ( "Defs"
+        , [ "module Defs where"
+          , ""
+          , "import qualified Data.List as L"
+          , ""
+          , "sorted :: [[Int]] -> [[Int]]"
+          , "sorted = map L.sort"
+          , ""
+          , "{-# RULES \"sorted\" forall xss. map L.sort xss = sorted xss #-}"
+          ]
+        )
+      , user "Same" "qualified Data.List as L" "L.sort"
+      , user "Other" "qualified Data.List" "Data.List.sort"
+      , user "Bare" "Data.List (sort)" "sort"
+      , user "None" "Data.List (nub)" "nub"
+      ]
+      ["Bare", "Defs", "Other", "Same"]
+  , selectionTest libdir "built-in syntax is not searched for by name"
+      [TypeBackward "Defs.Many"]
+      [ ( "Defs"
+        , [ "module Defs where"
+          , ""
+          , "import qualified Data.Functor.Compose as C"
+          , ""
+          , "type Many = C.Compose Maybe []"
+          ]
+        )
+      , ( "Other"
+        , [ "module Other where"
+          , ""
+          , "import Data.Functor.Compose (Compose)"
+          , ""
+          , "other :: Compose Maybe [] Int -> Int"
+          , "other _ = 0"
+          ]
+        )
+      ]
+      ["Defs", "Other"]
   , check "a variable read by pun or wildcard is not renamed or substituted"
       [ Unfold "Uses.viaWild", Unfold "Uses.viaPun", Unfold "Uses.viaUpdate"
       , Unfold "Uses.ofParam", Unfold "Uses.ofField"
@@ -332,6 +374,17 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       , "r :: Int"
       , "r = N (foo (bar 1))"
       ]
+
+    user name imported f =
+      ( name
+      , [ "module " ++ name ++ " where"
+        , ""
+        , "import " ++ imported
+        , ""
+        , "use :: [[Int]]"
+        , "use = map " ++ f ++ " [[2, 1]]"
+        ]
+      )
 
     splice e =
       [ "{-# LANGUAGE TemplateHaskell #-}"
@@ -452,23 +505,52 @@ renameInfoTest
   -> Test
 renameInfoTest libdir label specs modules expected =
   TestLabel label $ TestCase $
-    withSystemTempDirectory "retrie" $ \tmp -> do
-      dir <- canonicalizePath tmp
-      let
-        paths = [ dir </> name <.> "hs" | (name, _) <- modules ]
-        parse = parseCPPFile (parseContent libdir fixities)
-      zipWithM_ writeFile paths (map (unlines . snd) modules)
-      ri <- foldMap mkRenameInfo <$> rename libdir paths
-      rrs <- parseRewriteSpecs libdir (parse . (dir </>)) fixities specs
-      target <- parse (last paths)
-      (_, cpp, change) <- runRetrie fixities (applyWithRenameInfo ri rrs) target
+    withRetrie libdir specs modules $ \dir retrie -> do
+      target <- parseModuleFile libdir (dir </> fst (last modules) <.> "hs")
+      (_, cpp, change) <- runRetrie defaultFixityEnv retrie target
       assertEqual "" (unlines expected) (printCPP (replacements change) cpp)
   where
-    fixities = defaultFixityEnv
-
     -- A module with CPP is printed by splicing these into its text.
     replacements (Change rs _) = rs
     replacements NoChange = []
+
+-- | Typecheck the modules, and name those that a run with the renamer's
+-- help would open.
+selectionTest
+  :: LibDir
+  -> String
+  -> [RewriteSpec]
+  -> [(String, [String])]
+  -> [String]
+  -> Test
+selectionTest libdir label specs modules expected =
+  TestLabel label $ TestCase $
+    withRetrie libdir specs modules $ \dir retrie -> do
+      files <- getTargetFiles (quiet dir) (getGroundTerms retrie)
+      assertEqual "" expected (sort (map takeBaseName files))
+  where
+    quiet dir = (defaultOptions dir :: Options) { Retrie.verbosity = Silent }
+
+-- | Typecheck the modules in a directory of their own, and pass it on with
+-- the rewrites, which apply with the renamer's help.
+withRetrie
+  :: LibDir
+  -> [RewriteSpec]
+  -> [(String, [String])]
+  -> (FilePath -> Retrie () -> IO a)
+  -> IO a
+withRetrie libdir specs modules k =
+  withSystemTempDirectory "retrie" $ \tmp -> do
+    dir <- canonicalizePath tmp
+    let paths = [ dir </> name <.> "hs" | (name, _) <- modules ]
+    zipWithM_ writeFile paths (map (unlines . snd) modules)
+    ri <- foldMap mkRenameInfo <$> rename libdir paths
+    rrs <- parseRewriteSpecs libdir (parseModuleFile libdir . (dir </>))
+      defaultFixityEnv specs
+    k dir (applyWithRenameInfo ri rrs)
+
+parseModuleFile :: LibDir -> FilePath -> IO (CPP AnnotatedModule)
+parseModuleFile libdir = parseCPPFile (parseContent libdir defaultFixityEnv)
 
 rename :: LibDir -> [FilePath] -> IO [RenamedSource]
 rename libdir paths = runGhc (Just libdir) $ do

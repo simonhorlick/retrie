@@ -9,6 +9,7 @@
 module Retrie.GroundTerms
   ( GroundTerms
   , groundTerms
+  , nameTerms
   ) where
 
 import Data.HashSet (HashSet)
@@ -17,6 +18,7 @@ import qualified Data.HashSet as HashSet
 import Retrie.ExactPrint
 import Retrie.GHC
 import Retrie.Quantifiers
+import Retrie.RenameInfo
 import Retrie.SYB
 import Retrie.Types
 
@@ -78,3 +80,13 @@ groundTerms Query{..} = HashSet.fromList $ go $ astA qPattern
 
     printTy :: LHsType GhcPs -> [String]
     printTy t = [exactPrint (setEntryDP t (SameLine 0))]
+
+-- | For each query with names that the renamer resolved, those names without
+-- their qualifiers. Such a name matches however it is qualified, so a file
+-- with all of them can match without having the query's 'groundTerms'.
+nameTerms :: Data k => RenameInfo -> [Query k v] -> [GroundTerms]
+nameTerms ri qs =
+  [ HashSet.fromList (map occNameString occs)
+  | q <- qs
+  , occs@(_:_) <- [globalOccs ri (astA (qPattern q))]
+  ]

@@ -231,7 +231,7 @@ applyWith
   -> Retrie ()
 applyWith _  _       _        []  = return ()
 applyWith ri updCtxt strategy rrs = do
-  focus rrs
+  singleton $ Focus $ map groundTerms rrs ++ nameTerms ri rrs
   singleton $ Compute $ rs $ \ fixityEnv ->
     traverse $ flip transformA $
       everywhereMWithContextBut strategy

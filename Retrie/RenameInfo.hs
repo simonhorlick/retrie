@@ -13,6 +13,7 @@ module Retrie.RenameInfo
   , riNameMap
   , lookupName
   , resolveNames
+  , globalOccs
   , implicitBinders
   , implicitUses
   , recordBinders
@@ -153,8 +154,28 @@ resolveNames ri = everywhere (mkT expr `extT` ty)
 
     exact :: LocatedN RdrName -> LocatedN RdrName
     exact v
-      | Just n <- lookupName ri v, isExternalName n = Exact n <$ v
+      | Just n <- globalName ri v = Exact n <$ v
       | otherwise = v
+
+-- | The 'Name' of an occurrence of a top-level or imported entity.
+globalName :: RenameInfo -> LocatedN RdrName -> Maybe Name
+globalName ri v = do
+  n <- lookupName ri v
+  n <$ guard (isExternalName n)
+
+-- | The names of the top-level and imported entities that occur within,
+-- without their qualifiers. Whatever matches by 'Name' spells every one of
+-- them, qualified in its own way.
+globalOccs :: Data a => RenameInfo -> a -> [OccName]
+globalOccs ri = everything (++) (mkQ [] occ)
+  where
+    -- Built-in syntax is not spelled like its name: @[]@ is @List@.
+    occ :: LocatedN RdrName -> [OccName]
+    occ v =
+      [ rdrNameOcc (unLoc v)
+      | not (isExact (unLoc v))
+      , Just _ <- [globalName ri v]
+      ]
 
 -- | The binders a record pattern takes from puns and wildcards.
 recordBinders :: RenameInfo -> LPat GhcPs -> [RdrName]
