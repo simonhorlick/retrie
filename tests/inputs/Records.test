@@ -6,6 +6,7 @@
 #
 --adhoc "forall r i. r { rOne = i } = r { rOne = i + 12 }"
 --adhoc "forall s. Record { rTwo = s } = Record { rTwo = s ++ s }"
+-u Records.recCon
 ===
  module Records where
 
@@ -17,9 +18,14 @@
  defR :: Record
  defR = Record 1 "record"
 
+ recCon :: Record -> Bool
+ recCon Record { rOne = a, rTwo = b } = True
+
  main :: IO ()
  main = do
 -  print $ defR { rOne = 42 }
 -  print $ Record { rTwo = "foo" }
+-  print $ recCon Record { rOne = 1, rTwo = "two" }
 +  print $ defR { rOne = 42 + 12 }
 +  print $ Record { rTwo = "foo" ++ "foo" }
++  print $ True

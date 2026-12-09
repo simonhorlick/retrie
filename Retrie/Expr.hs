@@ -424,7 +424,24 @@ conPatHelper con (PrefixCon xs) = do
   as <- mapM patToExpr $ dropInvisPats xs
   -- lift $ lift $ liftIO $ debugPrint Loud "conPatHelper:f="  [showAst f]
   lift $ mkApps f as
-conPatHelper _ _ = error "conPatHelper RecCon"
+conPatHelper con (RecCon (HsRecFields x xs Nothing)) = do
+  as <- mapM convertField xs
+  anc1 <- lift $ mkAnchor (SameLine 1)
+  anc2 <- lift $ mkAnchor (SameLine 0)
+  let open  = Just $ EpTok anc1
+      close = Just $ EpTok anc2
+  lift $ mkLocA (SameLine 1) $
+    RecordCon (open, close) con (HsRecFields x as Nothing)
+-- The fields bound by .. are not known until renaming.
+conPatHelper _ (RecCon _) = error "conPatHelper RecCon .."
+
+convertField
+  :: MonadIO m
+  => LHsRecField GhcPs (LPat GhcPs)
+  -> PatQ m (LHsRecField GhcPs (LHsExpr GhcPs))
+convertField (L l (HsFieldBind hfbAnn hfbLHS rhs hfbPun)) = do
+  hfbRHS <- patToExpr rhs
+  pure $ L l HsFieldBind{..}
 
 -------------------------------------------------------------------------------
 
