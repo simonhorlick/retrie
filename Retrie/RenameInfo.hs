@@ -167,13 +167,25 @@ namesAt m l =
   , n <- Map.findWithDefault [] sp m
   ]
 
--- | The binders of every record pun and wildcard within. The parser cannot
--- see these.
+-- | The binders of the record puns and wildcards within. The parser cannot
+-- see these. Like 'collectPatBinders' and its kin, this looks inside no
+-- expression, function clause or guarded right-hand side: what those bind is
+-- not in scope outside them.
 implicitBinders :: Data a => RenameInfo -> a -> [RdrName]
-implicitBinders ri = concatMap (recordBinders ri) . listify isPat
+implicitBinders ri =
+  everythingBut (++) (mkQ ([], False) pat `extQ` expr `extQ` match `extQ` grhss)
   where
-    isPat :: LPat GhcPs -> Bool
-    isPat _ = True
+    pat :: LPat GhcPs -> ([RdrName], Bool)
+    pat p = (recordBinders ri p, False)
+
+    expr :: HsExpr GhcPs -> ([RdrName], Bool)
+    expr _ = ([], True)
+
+    match :: Match GhcPs (LHsExpr GhcPs) -> ([RdrName], Bool)
+    match _ = ([], True)
+
+    grhss :: GRHSs GhcPs (LHsExpr GhcPs) -> ([RdrName], Bool)
+    grhss _ = ([], True)
 
 -- | The variables that record expressions within read through puns and
 -- wildcards. Neither a substitution nor a renaming reaches these.

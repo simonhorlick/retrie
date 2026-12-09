@@ -19,7 +19,6 @@ import Control.Monad.IO.Class
 import Data.Bifunctor (first)
 import Data.Char (isDigit)
 import Data.Either (partitionEithers)
-import Data.Foldable (toList)
 import Data.Generics hiding (Fixity)
 #if __GLASGOW_HASKELL__ < 912
 import Data.List
@@ -220,24 +219,19 @@ addInScope c bs =
   where
     (c', bs') = updateSubstitution c bs
 
--- | Binders of patterns, with those of record puns and wildcards, which
--- only the renamer sees.
+-- | What a collector finds, with the binders of record puns and wildcards,
+-- which only the renamer sees.
+withImplicit :: Data a => Context -> (a -> [RdrName]) -> a -> [RdrName]
+withImplicit c collect x = collect x ++ implicitBinders (ctxtRenameInfo c) x
+
 patBinders :: Context -> [LPat GhcPs] -> [RdrName]
-patBinders c ps =
-  collectPatsBinders CollNoDictBinders ps ++ implicitBinders (ctxtRenameInfo c) ps
+patBinders c = withImplicit c (collectPatsBinders CollNoDictBinders)
 
 localBinders :: Context -> HsLocalBinds GhcPs -> [RdrName]
-localBinders c lbs =
-  collectLocalBinders CollNoDictBinders lbs ++ implicitBinders (ctxtRenameInfo c) lhss
-  where
-    lhss = case lbs of
-      HsValBinds _ (ValBinds _ bs _) -> [ p | L _ PatBind{pat_lhs = p} <- toList bs ]
-      _ -> []
+localBinders c = withImplicit c (collectLocalBinders CollNoDictBinders)
 
 stmtBinders :: Context -> LStmt GhcPs (LHsExpr GhcPs) -> [RdrName]
-stmtBinders c (L _ (BindStmt _ p _)) = patBinders c [p]
-stmtBinders c (L _ (LetStmt _ lbs)) = localBinders c lbs
-stmtBinders _ s = collectLStmtBinders CollNoDictBinders s
+stmtBinders c = withImplicit c (collectLStmtBinders CollNoDictBinders)
 
 -- | Add set of binders to 'ctxtBinders'.
 addBinders :: Context -> [RdrName] -> Context

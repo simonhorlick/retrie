@@ -135,6 +135,50 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
         , "f x = let Config{x = x1, z} = Config 1 2 in x1 + x + z"
         ]
       )
+  , check "wildcard binders stay inside an expression, clause or guard"
+      [ Unfold "Scope.viaView", Unfold "Scope.viaGuard"
+      , Unfold "Scope.viaClause"
+      ]
+      [ ( "Scope"
+        , scope ++
+          [ "f :: Config -> [Int]"
+          , "f c ="
+          , "  [ viaView c 100"
+          , "  , viaGuard c 100"
+          , "  , viaClause c 100"
+          , "  ]"
+          ]
+        )
+      ]
+      ( scope ++
+        [ "f :: Config -> [Int]"
+        , "f c ="
+        , "  [ case 0 of ((let Config{..} = c in (+ z)) -> n) -> n + 100"
+        , "  , let (n, _) | Config{..} <- c = (z, ()) in n + 100"
+        , "  , let h Config{..} = z in h c + 100"
+        , "  ]"
+        ]
+      )
+  , check "wildcard binders of parallel and recursive statements are renamed"
+      [Unfold "Scope.viaPar", Unfold "Scope.viaRec"]
+      [ ( "Scope"
+        , scope ++
+          [ "g :: Config -> Int -> ([Int], Maybe Int)"
+          , "g c x ="
+          , "  ( viaPar c x"
+          , "  , viaRec c x"
+          , "  )"
+          ]
+        )
+      ]
+      ( scope ++
+        [ "g :: Config -> Int -> ([Int], Maybe Int)"
+        , "g c x ="
+        , "  ( [ x1 + x | Config{x = x1, ..} <- [c] | _ <- [()] ]"
+        , "  , mdo { rec { Config{x = x1, ..} <- Just c }; Just (x1 + x) }"
+        , "  )"
+        ]
+      )
   , check "a global spelled like a quantifier is not a hole"
       [Fold "Defs.bump", Fold "Defs.apply2"]
       [ ( "Defs"
@@ -351,6 +395,26 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       , "viaLet c y = let Config{..} = c in Just (x + y + z)"
       , "viaCase c y = case c of Config{z = 0, ..} -> Just (x + y)"
       , "viaDo c y = do { Config{..} <- Just c; Just (x + y + z) }"
+      , ""
+      ]
+
+    scope =
+      [ "{-# LANGUAGE ParallelListComp, RecordWildCards, RecursiveDo #-}"
+      , "{-# LANGUAGE ViewPatterns #-}"
+      , "module Scope where"
+      , ""
+      , "data Config = Config { x :: Int, z :: Int }"
+      , ""
+      , "viaView, viaGuard, viaClause :: Config -> Int -> Int"
+      , "viaView c x = case 0 of ((let Config{..} = c in (+ z)) -> n) -> n + x"
+      , "viaGuard c x = let (n, _) | Config{..} <- c = (z, ()) in n + x"
+      , "viaClause c x = let h Config{..} = z in h c + x"
+      , ""
+      , "viaPar :: Config -> Int -> [Int]"
+      , "viaPar c y = [ x + y | Config{..} <- [c] | _ <- [()] ]"
+      , ""
+      , "viaRec :: Config -> Int -> Maybe Int"
+      , "viaRec c y = mdo { rec { Config{..} <- Just c }; Just (x + y) }"
       , ""
       ]
 
