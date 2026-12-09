@@ -218,7 +218,8 @@ applyWithUpdateAndStrategy = applyWith mempty
 -- left-hand side matches the occurrences of that same 'Name', however they
 -- are qualified, and no others. Local names match by spelling, as before.
 -- The binders of record puns and wildcards are renamed like any other when
--- they would capture.
+-- they would capture. A rewrite is skipped where a record expression reads,
+-- by pun or wildcard, a variable that it would have to rename or substitute.
 applyWithRenameInfo :: RenameInfo -> [Rewrite Universe] -> Retrie ()
 applyWithRenameInfo ri = applyWith ri updateContext topDownPrune
 

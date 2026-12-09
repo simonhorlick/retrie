@@ -24,6 +24,8 @@ import Retrie.ExactPrint
 import Retrie.Expr
 import Retrie.FreeVars
 import Retrie.GHC
+import Retrie.Quantifiers
+import Retrie.RenameInfo
 import Retrie.Subst
 import Retrie.Types
 import Retrie.Universe
@@ -65,6 +67,12 @@ replaceImpl c e = do
       | MatchResult _ Template{..} <- match
       , fvs <- freeVars quantifiers (astA tTemplate)
       , any (`elemFVs` fvs) (ctxtBinders c) = NoMatch
+      -- A record pun or wildcard reads its variable by name, which neither
+      -- the substitution nor the renaming of a capturing binder can change.
+      | MatchResult sub Template{..} <- match
+      , fvs <- substFVs sub
+      , any (\v -> v `isQ` quantifiers || v `elemFVs` fvs)
+          (implicitUses (ctxtRenameInfo c) (astA tTemplate)) = NoMatch
       | otherwise = match
 
   -- We want to match through HsPar so we can make a decision

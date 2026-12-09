@@ -14,6 +14,7 @@ module Retrie.RenameInfo
   , lookupName
   , resolveNames
   , implicitBinders
+  , implicitUses
   , recordBinders
   ) where
 
@@ -32,13 +33,16 @@ data RenameInfo = RenameInfo
     -- ^ The 'Name' of each located name.
   , riImplicit :: Map RealSrcSpan [Name]
     -- ^ The binders each record pattern takes from puns and wildcards.
+  , riUses :: Map RealSrcSpan [Name]
+    -- ^ The variables each record expression reads through them.
   }
 
 instance Semigroup RenameInfo where
-  RenameInfo n1 i1 <> RenameInfo n2 i2 = RenameInfo (n1 <> n2) (i1 <> i2)
+  RenameInfo n1 i1 u1 <> RenameInfo n2 i2 u2 =
+    RenameInfo (n1 <> n2) (i1 <> i2) (u1 <> u2)
 
 instance Monoid RenameInfo where
-  mempty = RenameInfo mempty mempty
+  mempty = RenameInfo mempty mempty mempty
 
 mkRenameInfo :: RenamedSource -> RenameInfo
 #if __GLASGOW_HASKELL__ < 912
@@ -51,6 +55,7 @@ mkRenameInfo (grp, _, _, _, _) =
       -- after it, so that span resolves to the binder.
       riNameMap = Map.fromList $ everything (++) names grp
     , riImplicit = Map.fromList $ everything (++) (mkQ [] implicit) grp
+    , riUses = Map.fromList $ everything (++) (mkQ [] uses) grp
     }
   where
     names :: GenericQ [(RealSrcSpan, Name)]
@@ -85,6 +90,25 @@ mkRenameInfo (grp, _, _, _, _) =
       ]
     implicit _ = []
 
+    -- Likewise where a record is built or updated.
+    uses :: LHsExpr GhcRn -> [(RealSrcSpan, [Name])]
+    uses e@(L _ (RecordCon _ _ flds)) =
+      at (getLocA e) (concatMap (use getLocA) (rec_flds flds))
+#if __GLASGOW_HASKELL__ < 908
+    uses e@(L _ (RecordUpd _ _ (Left flds))) =
+#else
+    uses e@(L _ (RecordUpd _ _ (RegularRecUpdFields _ flds))) =
+#endif
+      at (getLocA e) (concatMap (use getLocA) flds)
+    uses _ = []
+
+    use :: (l -> SrcSpan) -> LocatedA (HsFieldBind l (LHsExpr GhcRn)) -> [Name]
+    use loc (L _ (HsFieldBind _ lbl v _)) =
+      [ n | loc lbl == getLocA v, n <- listify isName v ]
+
+    isName :: Name -> Bool
+    isName _ = True
+
     at :: SrcSpan -> a -> [(RealSrcSpan, a)]
     at l x = [ (sp, x) | Just sp <- [getRealSpan l] ]
 
@@ -114,10 +138,13 @@ resolveNames ri = everywhere (mkT expr `extT` ty)
 
 -- | The binders a record pattern takes from puns and wildcards.
 recordBinders :: RenameInfo -> LPat GhcPs -> [RdrName]
-recordBinders ri p =
+recordBinders ri p = namesAt (riImplicit ri) (getLocA p)
+
+namesAt :: Map RealSrcSpan [Name] -> SrcSpan -> [RdrName]
+namesAt m l =
   [ mkRdrUnqual (nameOccName n)
-  | Just sp <- [getRealSpan (getLocA p)]
-  , n <- Map.findWithDefault [] sp (riImplicit ri)
+  | Just sp <- [getRealSpan l]
+  , n <- Map.findWithDefault [] sp m
   ]
 
 -- | The binders of every record pun and wildcard within. The parser cannot
@@ -127,3 +154,11 @@ implicitBinders ri = concatMap (recordBinders ri) . listify isPat
   where
     isPat :: LPat GhcPs -> Bool
     isPat _ = True
+
+-- | The variables that record expressions within read through puns and
+-- wildcards. Neither a substitution nor a renaming reaches these.
+implicitUses :: Data a => RenameInfo -> a -> [RdrName]
+implicitUses ri = concatMap (namesAt (riUses ri) . getLocA) . listify isExpr
+  where
+    isExpr :: LHsExpr GhcPs -> Bool
+    isExpr _ = True

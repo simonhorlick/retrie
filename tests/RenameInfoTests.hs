@@ -173,9 +173,56 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       , ("Use", ["module Use where", "", "k :: Int", "k = (id :: a -> a) 3"])
       ]
       ["module Use where", "", "k :: Int", "k = noop 3"]
+  , check "a variable read by pun or wildcard is not renamed or substituted"
+      [ Unfold "Uses.viaWild", Unfold "Uses.viaPun", Unfold "Uses.viaUpdate"
+      , Unfold "Uses.ofParam", Unfold "Uses.ofField"
+      ]
+      [ ( "Uses"
+        , uses ++
+          [ "f :: Int -> [(Int, Config)]"
+          , "f x ="
+          , "  [ viaWild (Config 1 2) x"
+          , "  , viaPun (Config 1 2) x"
+          , "  , viaUpdate (Config 1 2) x"
+          , "  , (x, ofParam 5)"
+          , "  , (x, ofField x)"
+          , "  , viaWild (Config 1 2) 3"
+          , "  ]"
+          ]
+        )
+      ]
+      ( uses ++
+        [ "f :: Int -> [(Int, Config)]"
+        , "f x ="
+        , "  [ (\\ y -> let Config{..} = Config 1 2 in (y, Config{..})) x"
+        , "  , (\\ y -> let Config{x, z} = Config 1 2 in (y, Config{x, z})) x"
+        , "  , (\\ y -> let Config{x} = Config 1 2 in (y, (Config 1 2){x})) x"
+        , "  , (x, (\\ x -> Config{x, z = 0}) 5)"
+        , "  , (x, Config{x = x, z = 0})"
+        , "  , let Config{..} = Config 1 2 in (3, Config{..})"
+        , "  ]"
+        ]
+      )
   ]
   where
     check = renameInfoTest libdir
+
+    uses =
+      [ "{-# LANGUAGE NamedFieldPuns, RecordWildCards #-}"
+      , "module Uses where"
+      , ""
+      , "data Config = Config { x :: Int, z :: Int }"
+      , ""
+      , "viaWild, viaPun, viaUpdate :: Config -> Int -> (Int, Config)"
+      , "viaWild c y = let Config{..} = c in (y, Config{..})"
+      , "viaPun c y = let Config{x, z} = c in (y, Config{x, z})"
+      , "viaUpdate c y = let Config{x} = c in (y, c{x})"
+      , ""
+      , "ofParam, ofField :: Int -> Config"
+      , "ofParam x = Config{x, z = 0}"
+      , "ofField y = Config{x = y, z = 0}"
+      , ""
+      ]
 
     quantifier e =
       [ "module Use where"
