@@ -91,8 +91,10 @@ mkRenameInfo (grp, _, _, _, _) =
 lookupName :: RenameInfo -> SrcSpan -> Maybe Name
 lookupName ri l = getRealSpan l >>= (`Map.lookup` riNameMap ri)
 
--- | Respell each variable and constructor occurrence the renamer resolved
--- as an 'Exact' name, so that it is matched by 'Name' and not by spelling.
+-- | Respell each occurrence of a top-level or imported variable, constructor
+-- or type as an 'Exact' name, so that it is matched by 'Name' and not by
+-- spelling. Local names keep their spelling: they are the quantifiers and
+-- the binders that match up to renaming.
 resolveNames :: Data a => RenameInfo -> a -> a
 resolveNames ri = everywhere (mkT expr `extT` ty)
   where
@@ -106,7 +108,9 @@ resolveNames ri = everywhere (mkT expr `extT` ty)
     ty t = t
 
     exact :: LocatedN RdrName -> LocatedN RdrName
-    exact v = maybe v (\n -> Exact n <$ v) (lookupName ri (getLocA v))
+    exact v
+      | Just n <- lookupName ri (getLocA v), isExternalName n = Exact n <$ v
+      | otherwise = v
 
 -- | The binders a record pattern takes from puns and wildcards.
 recordBinders :: RenameInfo -> LPat GhcPs -> [RdrName]

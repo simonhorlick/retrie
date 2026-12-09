@@ -128,9 +128,77 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
         , "f x = let Config{x = x1, z} = Config 1 2 in x1 + x + z"
         ]
       )
+  , check "a global spelled like a quantifier is not a hole"
+      [Fold "Defs.bump", Fold "Defs.apply2"]
+      [ ( "Defs"
+        , [ "module Defs where"
+          , ""
+          , "import qualified Data.Map as Map"
+          , "import qualified Prelude"
+          , "import Prelude hiding (id)"
+          , ""
+          , "bump :: Map.Map Int Int -> Map.Map Int Int"
+          , "bump map = Map.map (+1) map"
+          , ""
+          , "apply2 :: (Int -> Int) -> Int -> Int"
+          , "apply2 id x = Prelude.id (id x)"
+          ]
+        )
+      , ("Use", quantifier "bumped m = Map.map (+1) m")
+      ]
+      (quantifier "bumped m = bump m")
+  , check "a global spelled like a binder of the pattern is not that binder"
+      [Fold "Defs.twice"]
+      [ ( "Defs"
+        , [ "module Defs where"
+          , ""
+          , "import qualified Prelude"
+          , "import Prelude hiding (id)"
+          , ""
+          , "twice :: (Int -> Int) -> Int"
+          , "twice = \\id -> Prelude.id (id 1)"
+          ]
+        )
+      , ("Use", binder "b = \\f -> Prelude.id (f 1)")
+      ]
+      (binder "b = twice")
+  , check "type variables of the pattern match by spelling" [Fold "Defs.noop"]
+      [ ( "Defs"
+        , [ "module Defs where"
+          , ""
+          , "noop :: Int -> Int"
+          , "noop n = (id :: a -> a) n"
+          ]
+        )
+      , ("Use", ["module Use where", "", "k :: Int", "k = (id :: a -> a) 3"])
+      ]
+      ["module Use where", "", "k :: Int", "k = noop 3"]
   ]
   where
     check = renameInfoTest libdir
+
+    quantifier e =
+      [ "module Use where"
+      , ""
+      , "import qualified Data.Map as Map"
+      , ""
+      , "bumped :: Map.Map Int Int -> Map.Map Int Int"
+      , e
+      , ""
+      , "negated :: Int"
+      , "negated = negate (negate 3)"
+      ]
+
+    binder e =
+      [ "module Use where"
+      , ""
+      , "import qualified Prelude"
+      , "import Prelude hiding (id)"
+      , ""
+      , "a, b :: (Int -> Int) -> Int"
+      , "a = \\id -> id (id 1)"
+      , e
+      ]
 
     wild =
       [ "{-# LANGUAGE RecordWildCards #-}"

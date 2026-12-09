@@ -60,8 +60,10 @@ mkFSQs = Quantifiers . mkUniqSet
 emptyQs :: Quantifiers
 emptyQs = Quantifiers emptyUniqSet
 
--- | Existence check.
+-- | Existence check. A resolved name is never a quantifier, whatever its
+-- spelling.
 isQ :: RdrName -> Quantifiers -> Bool
+isQ (Exact _) _ = False
 isQ r (Quantifiers s) = elementOfUniqSet (rdrFS r) s
 
 -- | Set union.

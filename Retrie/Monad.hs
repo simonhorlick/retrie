@@ -214,10 +214,11 @@ applyWithUpdateAndStrategy = applyWith mempty
 -- | Apply a set of rewrites with the help of the renamer. The 'RenameInfo'
 -- should cover the modules being rewritten and those the rewrites come from.
 --
--- A variable or constructor of a rewrite's left-hand side that the renamer
--- resolved matches the occurrences of that same 'Name', however they are
--- qualified, and no others. The binders of record puns and wildcards are
--- renamed like any other when they would capture.
+-- A top-level or imported variable, constructor or type of a rewrite's
+-- left-hand side matches the occurrences of that same 'Name', however they
+-- are qualified, and no others. Local names match by spelling, as before.
+-- The binders of record puns and wildcards are renamed like any other when
+-- they would capture.
 applyWithRenameInfo :: RenameInfo -> [Rewrite Universe] -> Retrie ()
 applyWithRenameInfo ri = applyWith ri updateContext topDownPrune
 

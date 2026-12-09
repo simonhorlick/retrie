@@ -121,8 +121,8 @@ instance PatternMap VMap where
   mAlter :: AlphaEnv -> Quantifiers -> Key VMap -> A a -> VMap a -> VMap a
   mAlter env vs v f VMEmpty = mAlter env vs v f (VM mEmpty mEmpty mEmpty)
   mAlter env vs v f m@VM{}
-    | Just bv <- lookupAlphaEnv v env = m { bvmap = mAlter env vs bv f (bvmap m) }
     | Exact n <- v                    = m { nvmap = mAlter env vs (getUnique n) f (nvmap m) }
+    | Just bv <- lookupAlphaEnv v env = m { bvmap = mAlter env vs bv f (bvmap m) }
     | otherwise                       = m { fvmap = mAlter env vs (rdrFS v) f (fvmap m) }
 
   mMatch :: MatchEnv -> Key VMap -> (Substitution, VMap a) -> [(Substitution, a)]
