@@ -107,15 +107,17 @@ substPat ctxt p@(L l (ConPat x con (RecCon flds))) = do
       return b'
 
     unpun f@(L _ (HsFieldBind _ lbl _ True))
-      | Just b' <- renamed (punBinder lbl) =
+      | rdrFS (punBinder lbl) `elem` map rdrFS implicit
+      , Just b' <- renamed (punBinder lbl) =
           transferEntryAnnsT f =<< mkFieldPat (SameLine 0) (label lbl) b'
     unpun f = return f
 
     label = unLoc . foLabel . unLoc
     punBinder = mkRdrUnqual . rdrNameOcc . label
     puns = [ rdrFS (punBinder lbl) | L _ (HsFieldBind _ lbl _ True) <- rec_flds flds ]
-    wildcards =
-      [ b | b <- recordBinders (ctxtRenameInfo ctxt) p, rdrFS b `notElem` puns ]
+    -- Without the renamer there are none, and a pun is left as it was.
+    implicit = recordBinders (ctxtRenameInfo ctxt) p
+    wildcards = [ b | b <- implicit, rdrFS b `notElem` puns ]
 
     -- the first field sits against the brace
     dps = [ SameLine 0 | null (rec_flds flds) ] ++ repeat (SameLine 1)
