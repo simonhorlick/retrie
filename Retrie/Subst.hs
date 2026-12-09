@@ -94,12 +94,15 @@ substPat ctxt (dLPat -> Just p@(L l1 (VarPat x _vl@(L l2 v)))) = fmap cLPat $
 substPat ctxt p@(L l (ConPat x con (RecCon flds))) = do
   explicit <- mapM unpun (rec_flds flds)
   wild <- sequence
-    [ commaAfter <$> mkFieldPat dp b b'
-    | (dp, (b, b')) <- zip dps [ (b, b') | b <- wildcards, Just b' <- [renamed b] ]
-    ]
+    [ commaAfter <$> mkFieldPat dp b b' | (dp, (b, b')) <- zip dps new ]
+  let
+    (wild', dots) = case (rec_dotdot flds, reverse wild, reverse new) of
+      (Just dd, w : ws, (_, b') : _) | (w', dd') <- spaceDots b' w dd ->
+        (reverse (w' : ws), Just dd')
+      _ -> (wild, rec_dotdot flds)
   return $ L l $ ConPat x con $ RecCon flds
-    { rec_flds = explicit ++ wild
-    , rec_dotdot = (if null wild then id else spaceDotDot) <$> rec_dotdot flds
+    { rec_flds = explicit ++ wild'
+    , rec_dotdot = dots
     }
   where
     renamed b = do
@@ -118,15 +121,26 @@ substPat ctxt p@(L l (ConPat x con (RecCon flds))) = do
     -- Without the renamer there are none, and a pun is left as it was.
     implicit = recordBinders (ctxtRenameInfo ctxt) p
     wildcards = [ b | b <- implicit, rdrFS b `notElem` puns ]
+    new = [ (b, b') | b <- wildcards, Just b' <- [renamed b] ]
 
     -- the first field sits against the brace
     dps = [ SameLine 0 | null (rec_flds flds) ] ++ repeat (SameLine 1)
     commaAfter (L a f) = L (addComma a) f
+    -- One space between the last new field and the dots.
 #if __GLASGOW_HASKELL__ < 912
-    -- no telling exactprint where to put the dots
-    spaceDotDot = id
+    -- exactprint puts the dots at their old span, measured from the last
+    -- real anchor and what it has printed since. So anchor the field where
+    -- its "var," ends one column short of them.
+    spaceDots b' (L (SrcSpanAnn (EpAnn (Anchor _ op) an cs) sp) f)
+        dd@(L (RealSrcSpan r _) _) =
+      (L (SrcSpanAnn (EpAnn (Anchor start op) an cs) sp) f, dd)
+      where
+        start = realSrcLocSpan $
+          mkRealSrcLoc (srcSpanFile r) (srcSpanStartLine r) $
+            srcSpanStartCol r - length (occNameString (rdrNameOcc b')) - 2
+    spaceDots _ w dd = (w, dd)
 #else
-    spaceDotDot (L _ dd) = L (EpaDelta noSrcSpan (SameLine 1) []) dd
+    spaceDots _ w (L _ dd) = (w, L (EpaDelta noSrcSpan (SameLine 1) []) dd)
 #endif
 substPat _ p = return p
 

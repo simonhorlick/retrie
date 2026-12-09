@@ -3,7 +3,6 @@
 -- This source code is licensed under the MIT license found in the
 -- LICENSE file in the root directory of this source tree.
 --
-{-# LANGUAGE CPP #-}
 module RenameInfoTests (renameInfoTests) where
 
 import Control.Monad
@@ -101,17 +100,24 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       ( wild ++
         [ "f :: Int -> [Maybe Int]"
         , "f x ="
-#if __GLASGOW_HASKELL__ < 912
-        -- exactprint misplaces the dots
-        , "  [ let Config{x = x1,    ..} = Config 1 2 in Just (x1 + x + z)"
-        , "  , case Config 1 2 of Config{z = 0, x = x1,..} -> Just (x1 + x)"
-        , "  , do { Config{x = x1,    ..} <- Just (Config 1 2); Just (x1 + x + z) }"
-#else
         , "  [ let Config{x = x1, ..} = Config 1 2 in Just (x1 + x + z)"
         , "  , case Config 1 2 of Config{z = 0, x = x1, ..} -> Just (x1 + x)"
         , "  , do { Config{x = x1, ..} <- Just (Config 1 2); Just (x1 + x + z) }"
-#endif
         , "  ]"
+        ]
+      )
+  , check "a written-out wildcard keeps its dots" [Unfold "Dots.port"]
+      [ ( "Dots"
+        , dots ++
+          [ "f :: Int -> Int"
+          , "f envPort = port (Env \"srv\" 80) envPort"
+          ]
+        )
+      ]
+      ( dots ++
+        [ "f :: Int -> Int"
+        , "f envPort = case Env \"srv\" 80 of"
+        , "  Env{envPort = envPort1, ..} -> envPort1 + envPort"
         ]
       )
   , check "record pun binders are renamed to avoid capture"
@@ -257,6 +263,18 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       , "viaLet c y = let Config{..} = c in Just (x + y + z)"
       , "viaCase c y = case c of Config{z = 0, ..} -> Just (x + y)"
       , "viaDo c y = do { Config{..} <- Just c; Just (x + y + z) }"
+      , ""
+      ]
+
+    dots =
+      [ "{-# LANGUAGE RecordWildCards #-}"
+      , "module Dots where"
+      , ""
+      , "data Env = Env { envName :: String, envPort :: Int }"
+      , ""
+      , "port :: Env -> Int -> Int"
+      , "port env extra = case env of"
+      , "  Env{..} -> envPort + extra"
       , ""
       ]
 
