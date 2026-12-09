@@ -18,6 +18,7 @@ import Retrie
 import Retrie.CPP
 import Retrie.ExactPrint (parseContent)
 import Retrie.Monad
+import Retrie.Replace (Change(..))
 import Retrie.Rewrites
 
 renameInfoTests :: LibDir -> Test
@@ -179,6 +180,68 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
       , ("Use", ["module Use where", "", "k :: Int", "k = (id :: a -> a) 3"])
       ]
       ["module Use where", "", "k :: Int", "k = noop 3"]
+  -- GHC 9.6 names this selector $sel:fld:R.
+  , check "a duplicate record field's selector matches by name"
+      [Fold "Defs.getF"]
+      [ ( "Defs"
+        , [ "{-# LANGUAGE DuplicateRecordFields #-}"
+          , "module Defs where"
+          , ""
+          , "data R = R { fld :: Int }"
+          , ""
+          , "getF :: R -> Int"
+          , "getF r = fld r"
+          ]
+        )
+      , ( "Use"
+        , [ "module Use where"
+          , ""
+          , "import qualified Defs as D"
+          , "import Defs (getF)"
+          , ""
+          , "u :: D.R -> Int"
+          , "u r = D.fld r"
+          ]
+        )
+      ]
+      [ "module Use where"
+      , ""
+      , "import qualified Defs as D"
+      , "import Defs (getF)"
+      , ""
+      , "u :: D.R -> Int"
+      , "u r = getF r"
+      ]
+  , check "a CPP macro moves no name onto its neighbour" [Unfold "Defs.foo"]
+      [ ( "Defs"
+        , [ "module Defs where"
+          , ""
+          , "foo, bar :: Int -> Int"
+          , "foo = (+ 100)"
+          , "bar = (* 2)"
+          ]
+        )
+      , ("Use", macro)
+      ]
+      macro
+  , check "a naked splice is not taken for a name it generates"
+      [Fold "Gen.myneg"]
+      [ ( "Gen"
+        , [ "{-# LANGUAGE TemplateHaskell #-}"
+          , "module Gen where"
+          , ""
+          , "import Language.Haskell.TH"
+          , ""
+          , "genDecls :: Q [Dec]"
+          , "genDecls = [d| helper = negate |]"
+          , ""
+          , "myneg :: Int -> Int"
+          , "myneg = negate"
+          ]
+        )
+      , ("Use", splice "negate 2")
+      ]
+      (splice "myneg 2")
   , check "a variable read by pun or wildcard is not renamed or substituted"
       [ Unfold "Uses.viaWild", Unfold "Uses.viaPun", Unfold "Uses.viaUpdate"
       , Unfold "Uses.ofParam", Unfold "Uses.ofField"
@@ -212,6 +275,31 @@ renameInfoTests libdir = TestLabel "RenameInfo" $ TestList
   ]
   where
     check = renameInfoTest libdir
+
+    -- GHC sees foo where the text has bar, and nothing where it has foo.
+    macro =
+      [ "{-# LANGUAGE CPP #-}"
+      , "module Use where"
+      , ""
+      , "import Defs"
+      , ""
+      , "#define N negate"
+      , ""
+      , "r :: Int"
+      , "r = N (foo (bar 1))"
+      ]
+
+    splice e =
+      [ "{-# LANGUAGE TemplateHaskell #-}"
+      , "module Use where"
+      , ""
+      , "import Gen"
+      , ""
+      , "genDecls"
+      , ""
+      , "use :: Int"
+      , "use = helper (1 :: Int) + " ++ e
+      ]
 
     uses =
       [ "{-# LANGUAGE NamedFieldPuns, RecordWildCards #-}"
@@ -309,10 +397,14 @@ renameInfoTest libdir label specs modules expected =
       ri <- foldMap mkRenameInfo <$> rename libdir paths
       rrs <- parseRewriteSpecs libdir (parse . (dir </>)) fixities specs
       target <- parse (last paths)
-      (_, cpp, _) <- runRetrie fixities (applyWithRenameInfo ri rrs) target
-      assertEqual "" (unlines expected) (printCPP [] cpp)
+      (_, cpp, change) <- runRetrie fixities (applyWithRenameInfo ri rrs) target
+      assertEqual "" (unlines expected) (printCPP (replacements change) cpp)
   where
     fixities = defaultFixityEnv
+
+    -- A module with CPP is printed by splicing these into its text.
+    replacements (Change rs _) = rs
+    replacements NoChange = []
 
 rename :: LibDir -> [FilePath] -> IO [RenamedSource]
 rename libdir paths = runGhc (Just libdir) $ do

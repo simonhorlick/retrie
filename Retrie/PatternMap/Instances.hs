@@ -141,7 +141,7 @@ matchOcc env v m = concatMap (\k -> mMatch env k m) (resolved ++ [unLoc v])
     resolved =
       [ Exact n
       | not (isExact (unLoc v))
-      , Just n <- [lookupName (meRenameInfo env) (getLocA v)]
+      , Just n <- [lookupName (meRenameInfo env) v]
       ]
 
 ------------------------------------------------------------------------

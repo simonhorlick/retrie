@@ -18,6 +18,7 @@ module Retrie.RenameInfo
   , recordBinders
   ) where
 
+import Control.Monad (guard)
 import Data.Generics
 import qualified Data.Map.Strict as Map
 import Data.Map.Strict (Map)
@@ -28,14 +29,23 @@ import Retrie.GHC
 -- | Renamer output for any number of modules, combined with '<>'. Every
 -- module must come from the same GHC session as the others, and from the
 -- same source text as retrie parses.
+--
+-- An occurrence finds its 'Name' under its own span, and only if the name
+-- there is spelled like it. Where a CPP macro, a @LINE@ pragma or a splice
+-- moves GHC's spans away from the text, an occurrence finds no 'Name', and
+-- no rewrite that matches by 'Name' applies to it. Should it land on another
+-- name of its own spelling, it is taken for that name.
 data RenameInfo = RenameInfo
-  { riNameMap :: Map RealSrcSpan Name
-    -- ^ The 'Name' of each located name.
+  { riNameMap :: Map RealSrcSpan Written
+    -- ^ The 'Name' of each located name, and how it was written.
   , riImplicit :: Map RealSrcSpan [Name]
     -- ^ The binders each record pattern takes from puns and wildcards.
   , riUses :: Map RealSrcSpan [Name]
     -- ^ The variables each record expression reads through them.
   }
+
+-- | A 'Name', and the 'OccName' it was written as.
+type Written = (OccName, Name)
 
 instance Semigroup RenameInfo where
   RenameInfo n1 i1 u1 <> RenameInfo n2 i2 u2 =
@@ -58,28 +68,33 @@ mkRenameInfo (grp, _, _, _, _) =
     , riUses = Map.fromList $ everything (++) (mkQ [] uses) grp
     }
   where
-    names :: GenericQ [(RealSrcSpan, Name)]
+    names :: GenericQ [(RealSrcSpan, Written)]
 #if __GLASGOW_HASKELL__ < 912
     -- These keep the Name in an extension field, beside a located RdrName.
+    -- GHC 9.6 mangles that of a duplicate record field ($sel:x:C).
     names = mkQ [] located `extQ` fieldOcc `extQ` updFieldOcc
 
-    fieldOcc :: FieldOcc GhcRn -> [(RealSrcSpan, Name)]
-    fieldOcc fo = at (getLocA (foLabel fo)) (foExt fo)
+    fieldOcc :: FieldOcc GhcRn -> [(RealSrcSpan, Written)]
+    fieldOcc fo = written (foLabel fo) (foExt fo)
 
-    updFieldOcc :: AmbiguousFieldOcc GhcRn -> [(RealSrcSpan, Name)]
-    updFieldOcc (Unambiguous n lbl) = at (getLocA lbl) n
+    updFieldOcc :: AmbiguousFieldOcc GhcRn -> [(RealSrcSpan, Written)]
+    updFieldOcc (Unambiguous n lbl) = written lbl n
     updFieldOcc _ = []
+
+    written :: LocatedN RdrName -> Name -> [(RealSrcSpan, Written)]
+    written lbl n = at (getLocA lbl) (rdrNameOcc (unLoc lbl), n)
 #elif __GLASGOW_HASKELL__ < 914
     names = mkQ [] located
 #else
     names = mkQ [] located `extQ` occurrence
 
-    occurrence :: LocatedN (WithUserRdr Name) -> [(RealSrcSpan, Name)]
-    occurrence n = at (getLocA n) (unLocWithUserRdr n)
+    occurrence :: LocatedN (WithUserRdr Name) -> [(RealSrcSpan, Written)]
+    occurrence n@(L _ (WithUserRdr rdr name)) =
+      at (getLocA n) (rdrNameOcc rdr, name)
 #endif
 
-    located :: LocatedN Name -> [(RealSrcSpan, Name)]
-    located n = at (getLocA n) (unLoc n)
+    located :: LocatedN Name -> [(RealSrcSpan, Written)]
+    located n = at (getLocA n) (nameOccName (unLoc n), unLoc n)
 
     -- The renamer gives the variable of a pun or wildcard its label's span.
     implicit :: LPat GhcRn -> [(RealSrcSpan, [Name])]
@@ -112,8 +127,13 @@ mkRenameInfo (grp, _, _, _, _) =
     at :: SrcSpan -> a -> [(RealSrcSpan, a)]
     at l x = [ (sp, x) | Just sp <- [getRealSpan l] ]
 
-lookupName :: RenameInfo -> SrcSpan -> Maybe Name
-lookupName ri l = getRealSpan l >>= (`Map.lookup` riNameMap ri)
+-- | The 'Name' under an occurrence's span, if it is spelled like the
+-- occurrence.
+lookupName :: RenameInfo -> LocatedN RdrName -> Maybe Name
+lookupName ri v = do
+  sp <- getRealSpan (getLocA v)
+  (occ, n) <- Map.lookup sp (riNameMap ri)
+  n <$ guard (occNameFS occ == occNameFS (rdrNameOcc (unLoc v)))
 
 -- | Respell each occurrence of a top-level or imported variable, constructor
 -- or type as an 'Exact' name, so that it is matched by 'Name' and not by
@@ -133,7 +153,7 @@ resolveNames ri = everywhere (mkT expr `extT` ty)
 
     exact :: LocatedN RdrName -> LocatedN RdrName
     exact v
-      | Just n <- lookupName ri (getLocA v), isExternalName n = Exact n <$ v
+      | Just n <- lookupName ri v, isExternalName n = Exact n <$ v
       | otherwise = v
 
 -- | The binders a record pattern takes from puns and wildcards.
