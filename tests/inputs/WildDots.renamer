@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# A written-out wildcard keeps its dots.
+-u WildDots.port
+===
+ {-# LANGUAGE RecordWildCards #-}
+ module WildDots where
+
+ data Env = Env { envName :: String, envPort :: Int }
+
+ port :: Env -> Int -> Int
+ port env extra = case env of
+   Env{..} -> envPort + extra
+
+ f :: Int -> Int
+-f envPort = port (Env "srv" 80) envPort
++f envPort = case Env "srv" 80 of
++  Env{envPort = envPort1, ..} -> envPort1 + envPort

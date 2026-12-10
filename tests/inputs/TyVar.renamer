@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# Type variables of the pattern match by spelling.
+-f TyVarDefs.noop
+===
+ module TyVar where
+
+ import TyVarDefs
+
+ k :: Int
+-k = (id :: a -> a) 3
++k = noop 3

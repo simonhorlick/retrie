@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# A duplicate record field's selector matches by name. GHC 9.6 names this
+# selector $sel:fld:R.
+-f DupFieldDefs.getF
+===
+ module DupField where
+
+ import qualified DupFieldDefs as D
+ import DupFieldDefs (getF)
++import DupFieldDefs
+
+ u :: D.R -> Int
+-u r = D.fld r
++u r = getF r

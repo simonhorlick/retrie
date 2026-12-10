@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# A global spelled like a binder of the pattern is not that binder.
+-f BinderDefs.twice
+===
+ module Binder where
+
+ import qualified Prelude
+ import Prelude hiding (id)
+ import BinderDefs
+
+ a, b :: (Int -> Int) -> Int
+ a = \id -> id (id 1)
+-b = \f -> Prelude.id (f 1)
++b = twice

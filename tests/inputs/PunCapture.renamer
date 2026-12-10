@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# Record pun binders are renamed to avoid capture.
+-u PunCapture.sumWith
+===
+ {-# LANGUAGE NamedFieldPuns #-}
+ module PunCapture where
+
+ data Config = Config { x :: Int, z :: Int }
+
+ sumWith :: Config -> Int -> Int
+ sumWith c y = let Config{x, z} = c in x + y + z
+
+ f :: Int -> Int
+-f x = sumWith (Config 1 2) x
++f x = let Config{x = x1, z} = Config 1 2 in x1 + x + z

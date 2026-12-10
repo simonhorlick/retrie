@@ -1,0 +1,47 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+-u WildScope.viaView
+-u WildScope.viaGuard
+-u WildScope.viaClause
+-u WildScope.viaPar
+-u WildScope.viaRec
+===
+ {-# LANGUAGE ParallelListComp, RecordWildCards, RecursiveDo #-}
+ {-# LANGUAGE ViewPatterns #-}
+ module WildScope where
+
+ data Config = Config { x :: Int, z :: Int }
+
+ viaView, viaGuard, viaClause :: Config -> Int -> Int
+ viaView c x = case 0 of ((let Config{..} = c in (+ z)) -> n) -> n + x
+ viaGuard c x = let (n, _) | Config{..} <- c = (z, ()) in n + x
+ viaClause c x = let h Config{..} = z in h c + x
+
+ viaPar :: Config -> Int -> [Int]
+ viaPar c y = [ x + y | Config{..} <- [c] | _ <- [()] ]
+
+ viaRec :: Config -> Int -> Maybe Int
+ viaRec c y = mdo { rec { Config{..} <- Just c }; Just (x + y) }
+
+# Wildcard binders stay inside an expression, clause or guard.
+ f :: Config -> [Int]
+ f c =
+-  [ viaView c 100
+-  , viaGuard c 100
+-  , viaClause c 100
++  [ case 0 of ((let Config{..} = c in (+ z)) -> n) -> n + 100
++  , let (n, _) | Config{..} <- c = (z, ()) in n + 100
++  , let h Config{..} = z in h c + 100
+   ]
+
+# Wildcard binders of parallel and recursive statements are renamed.
+ g :: Config -> Int -> ([Int], Maybe Int)
+ g c x =
+-  ( viaPar c x
+-  , viaRec c x
++  ( [ x1 + x | Config{x = x1, ..} <- [c] | _ <- [()] ]
++  , mdo { rec { Config{x = x1, ..} <- Just c }; Just (x1 + x) }
+   )

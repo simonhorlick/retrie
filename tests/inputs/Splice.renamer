@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# A naked splice is not taken for a name it generates.
+# Keep this the only test to run a splice: a second GHC session in the
+# process fails to link the code for one (seen on GHC 9.12).
+-f SpliceGen.myneg
+===
+ {-# LANGUAGE TemplateHaskell #-}
+ module Splice where
+
+ import SpliceGen
+
+ genDecls
+
+ use :: Int
+-use = helper (1 :: Int) + negate 2
++use = helper (1 :: Int) + myneg 2

@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# Record wildcard binders are renamed to avoid capture.
+-u WildCapture.viaLet
+-u WildCapture.viaCase
+-u WildCapture.viaDo
+===
+ {-# LANGUAGE RecordWildCards #-}
+ module WildCapture where
+
+ data Config = Config { x :: Int, z :: Int }
+
+ viaLet, viaCase, viaDo :: Config -> Int -> Maybe Int
+ viaLet c y = let Config{..} = c in Just (x + y + z)
+ viaCase c y = case c of Config{z = 0, ..} -> Just (x + y)
+ viaDo c y = do { Config{..} <- Just c; Just (x + y + z) }
+
+ f :: Int -> [Maybe Int]
+ f x =
+-  [ viaLet (Config 1 2) x
+-  , viaCase (Config 1 2) x
+-  , viaDo (Config 1 2) x
++  [ let Config{x = x1, ..} = Config 1 2 in Just (x1 + x + z)
++  , case Config 1 2 of Config{z = 0, x = x1, ..} -> Just (x1 + x)
++  , do { Config{x = x1, ..} <- Just (Config 1 2); Just (x1 + x + z) }
+   ]

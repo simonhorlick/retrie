@@ -24,6 +24,8 @@ extra-source-files:
   CONTRIBUTING.md
   README.md
   tests/inputs/*.custom
+  tests/inputs/*.hs
+  tests/inputs/*.renamer
   tests/inputs/*.test
 tested-with: GHC ==9.6.7, GHC ==9.8.4, GHC ==9.12.4, GHC ==9.14.1
 

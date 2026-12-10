@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# A CPP macro moves no name onto its neighbour: GHC sees foo where the text
+# has bar, and nothing where it has foo.
+-u CPPMacroDefs.foo
+===
+ {-# LANGUAGE CPP #-}
+ module CPPMacro where
+
+ import CPPMacroDefs
+
+ #define N negate
+
+ r :: Int
+ r = N (foo (bar 1))

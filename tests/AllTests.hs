@@ -37,27 +37,30 @@ allTests libdir rtVerbosity = do
       <$> lookupEnv "RETRIEINPUTSDIR"
   testFiles <- listDir rtDir
   focusTests <- getFocusTests libdir
+  let
+    goldens ext rtRetrie =
+      [ TestLabel rtName $ TestCase $ runTest libdir p RetrieTest{..}
+      | rtTest <- testFiles
+      , takeExtension rtTest == ext
+#if __GLASGOW_HASKELL__ < 908
+      -- The TypeAbstractions pragma is unknown to the GHC 9.6 parser, so
+      -- retrie cannot parse this test's target module there. The pre-9.14
+      -- code path it exercises is still covered by the 9.8/9.12 runs.
+      , rtTest /= "TypeAbs.test"
+#endif
+      , let rtName = dropExtension rtTest
+      ]
   return $ TestList
     [ annotatedTest
     , cppTest
     , dependentStmtTest libdir rtDir p rtVerbosity
     , excludeTest rtVerbosity
     , renameInfoTests libdir
-    , TestLabel "golden" $ TestList
-      [ TestLabel rtName $ TestCase $ runTest libdir p RetrieTest{..}
-      | testFile <- testFiles
-      , takeExtension testFile == ".test"
-#if __GLASGOW_HASKELL__ < 908
-      -- The TypeAbstractions pragma is unknown to the GHC 9.6 parser, so
-      -- retrie cannot parse this test's target module there. The pre-9.14
-      -- code path it exercises is still covered by the 9.8/9.12 runs.
-      , testFile /= "TypeAbs.test"
-#endif
-      , let
-          rtName = dropExtension testFile
-          rtTest = testFile
-          rtRetrie = return . apply . rewrites
-      ]
+    , TestLabel "golden" $ TestList $ goldens ".test" (return . apply . rewrites)
+    -- The module is typechecked, and the rewrites applied with the renamer's
+    -- help.
+    , TestLabel "golden with renamer" $ TestList $
+        goldens ".renamer" (applyRenamed libdir)
     , TestLabel "custom Retrie" $ TestCase $
         runTest libdir p RetrieTest
           { rtName = "custom Retrie"

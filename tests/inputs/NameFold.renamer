@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# Fold matches a name however it is imported.
+-f NameFoldDefs.total
+===
+ module NameFold where
+
+ import qualified Data.List
+ import Data.List (foldl')
+ import NameFoldDefs
+
+ a :: Int
+-a = foldl' (+) 0 [1] + Data.List.foldl' (+) 0 [2]
++a = total [1] + total [2]

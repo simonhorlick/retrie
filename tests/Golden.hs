@@ -159,7 +159,7 @@ withTmpCopyOfInputs keep inputsDir comp = do
   fs <- listDir inputsDir
   withSystemTempDirectory' keep "inputs" $ \dir -> do
     forM_ fs $ \f -> do
-      if takeExtension f `elem` [".test", ".custom"]
+      if takeExtension f `elem` [".test", ".custom", ".renamer"]
         then splitAndCopyTest inputsDir f dir
         else copyFile (inputsDir </> f) (dir </> f)
     comp dir

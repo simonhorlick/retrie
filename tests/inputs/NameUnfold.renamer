@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Simon Horlick
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+#
+# Unfold matches the name, not the spelling.
+-u NameUnfoldDefs.double
+===
+ module NameUnfold where
+
+ import qualified NameUnfoldDefs as D
+
+ double :: Int -> Int
+ double x = x * 2
+
+ a :: Int
+-a = double 1 * D.double 2
++a = double 1 * (2 + 2)
