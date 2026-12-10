@@ -1,7 +1,7 @@
 Unreleased
 
-* Added `applyWithRenameInfo`, which takes the renamed source of the modules
-  involved. Rewrites then match by `Name` instead of by spelling, and avoid
+* Added `applyWithRenameInfo` and `applyWith`, which take the renamed source
+  of the modules involved. Rewrites then match by `Name` instead of by spelling, and avoid
   capture by the binders of record puns and wildcards. A rewrite is skipped
   where a record expression reads, by pun or wildcard, a variable that it
   would have to rename or substitute. `applyWith` also takes a context-update
