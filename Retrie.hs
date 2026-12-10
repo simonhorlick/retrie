@@ -28,6 +28,7 @@ module Retrie
 
     -- *** Applying Rewrites
   , apply
+  , applyWith
   , applyWithRenameInfo
   , applyWithStrategy
   , applyWithUpdate

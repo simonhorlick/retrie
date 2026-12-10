@@ -4,7 +4,8 @@ Unreleased
   involved. Rewrites then match by `Name` instead of by spelling, and avoid
   capture by the binders of record puns and wildcards. A rewrite is skipped
   where a record expression reads, by pun or wildcard, a variable that it
-  would have to rename or substitute.
+  would have to rename or substitute. `applyWith` also takes a context-update
+  function and a traversal strategy.
 
 2.0.0 (October 4, 2026)
 

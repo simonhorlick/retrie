@@ -14,6 +14,7 @@ module Retrie.Monad
     Retrie
   , addImports
   , apply
+  , applyWith
   , applyWithRenameInfo
   , applyWithStrategy
   , applyWithUpdate
@@ -223,6 +224,7 @@ applyWithUpdateAndStrategy = applyWith mempty
 applyWithRenameInfo :: RenameInfo -> [Rewrite Universe] -> Retrie ()
 applyWithRenameInfo ri = applyWith ri updateContext topDownPrune
 
+-- | 'applyWithRenameInfo' with custom context-update and traversal strategy.
 applyWith
   :: RenameInfo
   -> ContextUpdater
