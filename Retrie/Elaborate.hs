@@ -57,7 +57,7 @@ elaborateOne fixityEnv elaborator rr = do
         (const False) (\c i x -> lift $ updateContext c i x) elaborate ctxt
   return [ rr { qPattern = pattern } | pattern <- sequenceA patterns ]
   where
-    ctxt = emptyContext fixityEnv elaborator mempty
+    ctxt = emptyContext fixityEnv elaborator mempty mempty
 
 elaborate
   :: (Data a, MonadIO m) => Context -> a -> ListT (TransformT m) a

@@ -235,8 +235,7 @@ applyWith ri updCtxt strategy rrs = do
   singleton $ Compute $ rs $ \ fixityEnv ->
     traverse $ flip transformA $
       everywhereMWithContextBut strategy
-        (const False) updCtxt replace
-        (emptyContext fixityEnv m d) { ctxtRenameInfo = ri }
+        (const False) updCtxt replace (emptyContext fixityEnv m d ri)
   where
     compile = mkRewriter . first (resolveNames ri)
     m = foldMap compile rrs
@@ -264,7 +263,7 @@ queryWithUpdate updCtxt qs = do
           (const False)
           updCtxt
           (genericQ matcher)
-          (emptyContext fixityEnv mempty mempty)
+          (emptyContext fixityEnv mempty mempty mempty)
       return (astA annotatedResults)
     return $ concat results
   where

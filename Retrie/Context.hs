@@ -178,13 +178,12 @@ withPrec c prec dir i = c{ ctxtParentPrec = HasPrec fixity }
 
 -- | Create an empty 'Context' with given 'FixityEnv', rewriter, and dependent
 -- rewrite generator.
-emptyContext :: FixityEnv -> Rewriter -> Rewriter -> Context
-emptyContext ctxtFixityEnv ctxtRewriter ctxtDependents = Context{..}
+emptyContext :: FixityEnv -> Rewriter -> Rewriter -> RenameInfo -> Context
+emptyContext ctxtFixityEnv ctxtRewriter ctxtDependents ctxtRenameInfo = Context{..}
   where
     ctxtBinders = []
     ctxtInScope = emptyAlphaEnv
     ctxtParentPrec = NeverParen
-    ctxtRenameInfo = mempty
     ctxtSubst = Nothing
 
 -- Deal with Trees-That-Grow adding extension points
