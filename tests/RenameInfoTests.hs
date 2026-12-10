@@ -14,13 +14,9 @@ import System.FilePath
 import System.IO.Temp (withSystemTempDirectory)
 import Test.HUnit
 
-import Fixity
 import Retrie
-import Retrie.CPP
-import Retrie.ExactPrint (parseContent)
 import Retrie.Monad
 import Retrie.Options (defaultOptions, getTargetFiles)
-import Retrie.Rewrites
 
 -- | What a run with the renamer's help rewrites is in the @.renamer@ goldens.
 renameInfoTests :: LibDir -> Test
@@ -89,32 +85,16 @@ selectionTest
   -> Test
 selectionTest libdir label specs modules expected =
   TestLabel label $ TestCase $
-    withRetrie libdir specs modules $ \dir retrie -> do
-      files <- getTargetFiles (quiet dir) (getGroundTerms retrie)
+    withSystemTempDirectory "retrie" $ \tmp -> do
+      dir <- canonicalizePath tmp
+      let
+        paths = [ dir </> name <.> "hs" | (name, _) <- modules ]
+        opts = (defaultOptions dir :: Options) { Retrie.verbosity = Silent }
+      zipWithM_ writeFile paths (map (unlines . snd) modules)
+      ri <- renameInfo libdir dir paths
+      rrs <- parseRewrites libdir opts specs
+      files <- getTargetFiles opts (getGroundTerms (applyWithRenameInfo ri rrs))
       assertEqual "" expected (sort (map takeBaseName files))
-  where
-    quiet dir = (defaultOptions dir :: Options) { Retrie.verbosity = Silent }
-
--- | Typecheck the modules in a directory of their own, and pass it on with
--- the rewrites, which apply with the renamer's help.
-withRetrie
-  :: LibDir
-  -> [RewriteSpec]
-  -> [(String, [String])]
-  -> (FilePath -> Retrie () -> IO a)
-  -> IO a
-withRetrie libdir specs modules k =
-  withSystemTempDirectory "retrie" $ \tmp -> do
-    dir <- canonicalizePath tmp
-    let paths = [ dir </> name <.> "hs" | (name, _) <- modules ]
-    zipWithM_ writeFile paths (map (unlines . snd) modules)
-    ri <- renameInfo libdir dir paths
-    rrs <- parseRewriteSpecs libdir (parseModuleFile libdir . (dir </>))
-      defaultFixityEnv specs
-    k dir (applyWithRenameInfo ri rrs)
-
-parseModuleFile :: LibDir -> FilePath -> IO (CPP AnnotatedModule)
-parseModuleFile libdir = parseCPPFile (parseContent libdir defaultFixityEnv)
 
 -- | Apply the rewrites to the target files, with the renamer's help.
 applyRenamed :: LibDir -> Options -> IO (Retrie ())
