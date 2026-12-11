@@ -191,6 +191,13 @@ emptyContext ctxtFixityEnv ctxtRewriter ctxtDependents ctxtRenameInfo = Context{
 firstChild :: Int
 firstChild = 1
 
+resolveRewrite :: Data ast => RenameInfo -> Rewrite ast -> Rewrite ast
+resolveRewrite ri = first (resolveNames ri)
+
+-- | Resolve a rewrite's names, then build a rewriter that knows what is in scope.
+compileRewrite :: RenameInfo -> AlphaEnv -> Rewrite Universe -> Rewriter
+compileRewrite ri env = mkLocalRewriter env . resolveRewrite ri
+
 -- | Add dependent rewrites to 'ctxtRewriter' if necessary.
 insertDependentRewrites
   :: (Matchable k, MonadIO m) => Context -> [RdrName] -> k -> TransformT m Context
@@ -204,8 +211,7 @@ insertDependentRewrites c bs x = do
       let
         rrs = fromMaybe [] tDependents
         ds = rewritesWithDependents rrs
-        f = foldMap $
-          mkLocalRewriter (ctxtInScope c') . first (resolveNames (ctxtRenameInfo c'))
+        f = foldMap $ compileRewrite (ctxtRenameInfo c') (ctxtInScope c')
       return c'
         { ctxtRewriter = f rrs <> ctxtRewriter c'
         , ctxtDependents = f ds <> ctxtDependents c'
